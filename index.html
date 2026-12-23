@@ -42,6 +42,11 @@ a{color:var(--accent)}
 .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .btn{background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:10px 14px;font-weight:600;cursor:pointer}
 .field{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:9px 10px}
+#map{height:380px;border:1px solid var(--line);border-radius:8px;margin-top:10px;z-index:0}
+.mk{display:inline-block;min-width:44px;text-align:center;font:700 13px/24px var(--body);border-radius:12px;color:var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.4);font-variant-numeric:tabular-nums}
+.mk.good{background:var(--good)}.mk.mid{background:var(--accent)}.mk.high{background:var(--warn)}.mk.none{background:var(--muted)}
+.leaflet-popup-content{color:#13211f;font:400 14px/1.4 var(--body)}
+.leaflet-popup-content button{background:none;border:0;padding:0;margin-top:6px;color:#0b6b6b;text-decoration:underline;cursor:pointer;font:inherit}
 </style>
 <section class="card" id="near">
   <h2>Säulen in der Nähe</h2>
@@ -53,6 +58,9 @@ a{color:var(--accent)}
       <select class="field" id="radius"><option value="3000">3 km</option><option value="10000" selected>10 km</option><option value="25000">25 km</option></select>
     </div>
     <p class="muted" id="nearMsg" style="margin:10px 0 0">Säulendaten aus OpenStreetMap. Tippe eine Säule an, um ihre Preise zu sehen.</p>
+    <div class="chips" id="viewSw" hidden style="margin-top:10px"></div>
+    <div id="map" hidden></div>
+    <p class="muted" id="mapLegend" hidden style="margin:8px 0 0">Die Markierung zeigt den günstigsten bekannten Preis je kWh über alle Tarife, Abos eingeschlossen. Grün bis 0,45 €, Petrol bis 0,60 €, Orange darüber, Grau ohne bekannten Preis.</p>
     <div class="near-list" id="nearList" style="margin-top:10px"></div>
   </div>
 </section>
@@ -268,16 +276,67 @@ async function findNear(){
   out.sort((a,b)=>a.km-b.km);
   if(!out.length){msg.textContent='Keine Säulen im gewählten Umkreis gefunden. Vergrößere den Umkreis.';return}
   msg.textContent=out.length+' Säulen gefunden, die nächsten zuerst. Betreiber und Anschlüsse stammen aus OpenStreetMap und können unvollständig sein.';
-  out.slice(0,40).forEach(s=>{
-    const b=document.createElement('button');b.type='button';b.className='near-item';
-    const l=document.createElement('span');const st=document.createElement('strong');st.textContent=s.name;
-    const sm=document.createElement('span');sm.className='muted';sm.textContent=s.sub+' · '+(s.dc?'DC':'AC')+' · '+s.country;
-    l.append(st,sm);
-    const d=document.createElement('span');d.className='dist';d.textContent=s.km.toFixed(1).replace('.',',')+' km';
-    b.append(l,d);
-    b.onclick=()=>{S.op=s.op;S.country=s.country;S.type=s.dc?'DC':'AC';S.editing=null;render();$('result').scrollIntoView({behavior:'smooth',block:'start'})};
-    list.appendChild(b);
+  NEAR={la,lo,items:out.slice(0,150)};
+  $('viewSw').hidden=false;
+  drawNear(true);
+}
+let NEAR=null,nearView='map',MAP=null,LAYER=null,LL=null;
+const num=v=>v.toFixed(2).replace('.',',');
+function best(s){
+  const ty=(OPS.find(o=>o.id===s.op)||{}).dc||s.dc?'DC':'AC';let b=null;
+  TARIFFS.forEach(t=>{const r=t.f(s.op,s.country,ty);if(r===undefined)return;const o=OVR[[t.id,s.op,s.country,ty].join('|')];const v=o!=null?o:r.min;if(v!=null&&(!b||v<b.v))b={v,n:t.n}});
+  return b;
+}
+function pick(s){S.op=s.op;S.country=s.country;S.type=s.dc?'DC':'AC';S.editing=null;render();$('result').scrollIntoView({behavior:'smooth',block:'start'})}
+function loadLeaflet(){
+  return LL||(LL=new Promise((ok,no)=>{
+    const c=document.createElement('link');c.rel='stylesheet';c.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';document.head.appendChild(c);
+    const s=document.createElement('script');s.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';s.onload=()=>ok();s.onerror=()=>{LL=null;no(new Error('leaflet'))};document.head.appendChild(s);
+  }));
+}
+async function drawNear(fit){
+  if(!NEAR)return;
+  const sw=$('viewSw');sw.innerHTML='';
+  [['map','Karte'],['list','Liste']].forEach(([id,n])=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=n;b.setAttribute('aria-pressed',id===nearView);b.onclick=()=>{nearView=id;drawNear(true)};sw.appendChild(b)});
+  const list=$('nearList'),mapEl=$('map');list.innerHTML='';
+  if(nearView==='list'){
+    mapEl.hidden=true;$('mapLegend').hidden=true;
+    NEAR.items.slice(0,40).forEach(s=>{
+      const bp=best(s);
+      const b=document.createElement('button');b.type='button';b.className='near-item';
+      const l=document.createElement('span');const st=document.createElement('strong');st.textContent=s.name;
+      const sm=document.createElement('span');sm.className='muted';sm.textContent=s.sub+' · '+(s.dc?'DC':'AC')+' · '+s.country+(bp?' · ab '+num(bp.v)+' €':'');
+      l.append(st,sm);
+      const d=document.createElement('span');d.className='dist';d.textContent=s.km.toFixed(1).replace('.',',')+' km';
+      b.append(l,d);b.onclick=()=>pick(s);list.appendChild(b);
+    });
+    return;
+  }
+  mapEl.hidden=false;$('mapLegend').hidden=false;
+  try{await loadLeaflet()}catch(e){$('nearMsg').textContent='Die Karte konnte nicht geladen werden. Die Liste funktioniert weiter.';nearView='list';return drawNear()}
+  if(!MAP){
+    MAP=L.map(mapEl);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>-Mitwirkende'}).addTo(MAP);
+    LAYER=L.layerGroup().addTo(MAP);
+  }
+  LAYER.clearLayers();
+  L.circleMarker([NEAR.la,NEAR.lo],{radius:7,weight:3,color:'#1a73e8',fillColor:'#ffffff',fillOpacity:1}).addTo(LAYER).bindPopup('Dein Standort');
+  const pts=[[NEAR.la,NEAR.lo]];
+  NEAR.items.forEach(s=>{
+    const bp=best(s);
+    const cls=!bp?'none':bp.v<=.45?'good':bp.v<=.6?'mid':'high';
+    const ic=L.divIcon({className:'',html:'<span class="mk '+cls+'">'+(bp?num(bp.v):'?')+'</span>',iconSize:[44,24],iconAnchor:[22,12]});
+    const pop=document.createElement('div');
+    const a=document.createElement('strong');a.textContent=s.name;
+    const b=document.createElement('div');b.textContent=s.sub+' · '+(s.dc?'DC':'AC')+' · '+s.km.toFixed(1).replace('.',',')+' km';
+    const c=document.createElement('div');c.textContent=bp?'Günstigster Tarif: '+bp.n+', '+num(bp.v)+' € je kWh':'Kein veröffentlichter Preis für diesen Betreiber';
+    const d=document.createElement('button');d.type='button';d.textContent='Alle Tarife für diese Säule zeigen';d.onclick=()=>pick(s);
+    pop.append(a,b,c,d);
+    L.marker([s.lat,s.lon],{icon:ic}).addTo(LAYER).bindPopup(pop);
+    pts.push([s.lat,s.lon]);
   });
+  MAP.invalidateSize();
+  if(fit)MAP.fitBounds(pts.slice(0,25),{padding:[28,28],maxZoom:15});
 }
 $('nearBtn').addEventListener('click',findNear);
 
