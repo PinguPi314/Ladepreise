@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ladepreis-Vergleich</title>
+<meta name="claude:search" content="Vergleichsrechner für Ladepreise an öffentlichen Ladesäulen in Deutschland, den Niederlanden und Belgien. Man wählt Betreiber, Land und AC oder DC und sieht eine Rangliste der Tarife EWE Go, Polestar Charge, EnBW mobility+, IONITY, Tesla und Ad-hoc mit Preis je kWh und Kosten der Ladung. Schlichte Liste im Stil einer Preistafel, auch als Ladetarif-Rechner oder Ladekarten-Vergleich bekannt.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: eine Spalte, oben die Säule beschreiben, darunter die Preistafel als Rangliste */
+:root{--bg:#f2f5f4;--card:#ffffff;--ink:#13211f;--muted:#5b6b68;--line:#d5dedb;--accent:#0b6b6b;--accent-ink:#ffffff;--good:#17824a;--warn:#a86200;--display:"Barlow Semi Condensed","Arial Narrow",Arial,sans-serif;--body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1716;--card:#18221f;--ink:#e7efec;--muted:#98a9a5;--line:#2c3a37;--accent:#3fb8b0;--accent-ink:#06201e;--good:#5fd08f;--warn:#e7a94a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0f1716;--card:#18221f;--ink:#e7efec;--muted:#98a9a5;--line:#2c3a37;--accent:#3fb8b0;--accent-ink:#06201e;--good:#5fd08f;--warn:#e7a94a}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:400 16px/1.45 var(--body);padding:20px 16px 48px}
+main{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+h1,h2{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.1}
+h1{font-size:34px;font-weight:700}
+h2{font-size:21px;font-weight:600}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:14px}
+.muted{color:var(--muted);font-size:14px}
+a{color:var(--accent)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>Ladepreis-Vergleich</h1>
+  <p class="muted" style="margin:6px 0 0">Welcher Tarif ist an dieser Säule am günstigsten? Preisstand 23.12.2026, inkl. MwSt.</p>
+</header>
+
+<style>
+.near-list{display:flex;flex-direction:column;gap:8px}
+.near-item{display:flex;justify-content:space-between;gap:12px;align-items:center;text-align:left;background:transparent;border:1px solid var(--line);border-radius:8px;padding:10px 12px;cursor:pointer;width:100%}
+.near-item strong{display:block;font-weight:600}
+.near-item .dist{font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.btn{background:var(--accent);color:var(--accent-ink);border:0;border-radius:8px;padding:10px 14px;font-weight:600;cursor:pointer}
+.field{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:9px 10px}
+</style>
+<section class="card" id="near">
+  <h2>Säulen in der Nähe</h2>
+  <div id="nearHosted" class="muted" hidden>Die Standortsuche läuft nur, wenn diese Seite selbst gehostet wird. Hier bei Claude darf die Seite weder den Standort abfragen noch Säulendaten laden. Wähle die Säule unten von Hand.</div>
+  <div id="nearLive">
+    <div class="row">
+      <button class="btn" id="nearBtn" type="button">Säulen an meinem Standort suchen</button>
+      <label class="muted" for="radius">Umkreis</label>
+      <select class="field" id="radius"><option value="3000">3 km</option><option value="10000" selected>10 km</option><option value="25000">25 km</option></select>
+    </div>
+    <p class="muted" id="nearMsg" style="margin:10px 0 0">Säulendaten aus OpenStreetMap. Tippe eine Säule an, um ihre Preise zu sehen.</p>
+    <div class="near-list" id="nearList" style="margin-top:10px"></div>
+  </div>
+</section>
+
+<style>
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:transparent;border-radius:999px;padding:8px 13px;cursor:pointer;font-weight:500}
+.chip[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.chip:disabled{opacity:.4;cursor:not-allowed}
+.lbl{font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media (max-width:420px){.grid2{grid-template-columns:1fr}}
+#kwh{width:96px;font-variant-numeric:tabular-nums}
+</style>
+<section class="card" id="station">
+  <h2>Die Säule</h2>
+  <div><div class="lbl">Betreiber</div><div class="chips" id="ops"></div></div>
+  <div class="grid2">
+    <div><div class="lbl">Land</div><div class="chips" id="countries"></div></div>
+    <div><div class="lbl">Ladeart</div><div class="chips" id="types"></div></div>
+  </div>
+  <div class="row">
+    <label for="kwh" class="lbl" style="margin:0">Lademenge</label>
+    <input class="field" id="kwh" type="number" inputmode="decimal" min="1" max="200" step="1" value="50"> <span class="muted">kWh</span>
+  </div>
+  <label class="row" for="fee" style="gap:8px"><input type="checkbox" id="fee"> <span>Monatsgebühr des Abos auf diese Ladung aufschlagen</span></label>
+</section>
+
+<style>
+.rank{display:flex;flex-direction:column;gap:10px}
+.t{border:1px solid var(--line);border-left:5px solid var(--line);border-radius:8px;padding:12px;display:grid;grid-template-columns:1fr auto;gap:4px 12px;background:var(--card)}
+.t.best{border-left-color:var(--good)}
+.t.unknown{border-left-color:var(--warn)}
+.t .name{font-family:var(--display);font-size:20px;font-weight:600;line-height:1.15}
+.t .price{font-family:var(--display);font-size:24px;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+.t .cost{font-variant-numeric:tabular-nums;text-align:right;color:var(--muted);font-size:14px;white-space:nowrap}
+.t .note{grid-column:1/-1;font-size:14px;color:var(--muted)}
+.pill{display:inline-block;font-size:12px;font-weight:600;border:1px solid var(--line);border-radius:999px;padding:1px 8px;margin-top:4px;color:var(--muted)}
+.pill.good{color:var(--good);border-color:var(--good)}
+.pill.own{color:var(--accent);border-color:var(--accent)}
+.link{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;cursor:pointer;font-size:14px}
+.edit{grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.edit input{width:100px}
+</style>
+<section id="result" style="display:flex;flex-direction:column;gap:12px">
+  <h2 id="resTitle">Preise an dieser Säule</h2>
+  <div class="rank" id="rank"></div>
+  <h2 id="unkTitle" hidden>Preis nur in der App</h2>
+  <p class="muted" id="unkHint" hidden style="margin:0">Für diese Tarife gibt es keinen veröffentlichten Festpreis. Trag den Preis aus der App ein, dann rückt der Tarif in die Rangliste.</p>
+  <div class="rank" id="unk"></div>
+</section>
+
+<section class="card">
+  <h2>So liest du die Preise</h2>
+  <p class="muted" style="margin:0">Spannen wie 0,54–0,89 € bedeuten: Der Preis hängt vom Standort ab, sortiert wird nach dem unteren Wert. Tesla rechnet je Standort und Uhrzeit ab. Polestar Charge veröffentlicht keine kWh-Preise, die Abos geben Rabatt auf den Preis in der App. Blockiergebühren sind nicht eingerechnet. Maßgeblich ist immer der Preis, den App oder Säule vor dem Start anzeigen.</p>
+  <p class="muted" style="margin:0">Quellen: <a href="https://www.ewe-go.de/ladetarif">EWE Go</a>, <a href="https://ladechef.de/tarife/enbw/">EnBW (Ladechef)</a>, <a href="https://www.ionity.eu/de/abonnements">IONITY</a>, <a href="https://plugsurfing.com/de/partners/polestar-charge-abonnement/">Polestar Charge (Plugsurfing)</a>, <a href="https://teslabs.de/blogs/tesla-must-knows/tesla-supercharger-preise-aktuell">Tesla (Teslabs)</a>, <a href="https://ev.guru/de-de/magazin/oeffentlich-laden-preise-vergleichen/">Aral pulse (ev.guru)</a>, <a href="https://ecomento.de/2026/03/25/fastned-senkt-ad-hoc-ladepreis-in-deutschland-auf-69-cent-kwh/">Fastned (ecomento)</a>, <a href="https://ladesofort.de/blog/ad-hoc-laden-kosten">Ad-hoc (Ladesofort)</a>.</p>
+</section>
+
+</main>
+<script>
+/* ---------- Preisdaten (Stand 23.12.2026) ---------- */
+const OPS=[{id:'enbw',n:'EnBW'},{id:'ewego',n:'EWE Go'},{id:'ionity',n:'IONITY',dc:1},{id:'tesla',n:'Tesla Supercharger',dc:1},{id:'aral',n:'Aral pulse'},{id:'fastned',n:'Fastned',dc:1},{id:'allego',n:'Allego'},{id:'shell',n:'Shell Recharge'},{id:'other',n:'Anderer Betreiber'}];
+const COUNTRIES=[{id:'DE',n:'Deutschland'},{id:'NL',n:'Niederlande'},{id:'BE',n:'Belgien'}];
+const TYPES=[{id:'AC',n:'AC (normal)'},{id:'DC',n:'DC (schnell)'}];
+const APP='Preis vor dem Start in der App prüfen.';
+const p=(min,max,note)=>({min,max:max??min,note:note||''});
+const ION={DE:{go:.68,motion:.51,power:.41,direct:.72},NL:{go:.72,motion:.54,power:.43,direct:.76},BE:{go:.71,motion:.53,power:.43,direct:.75}};
+const enbw=own=>(o,c,t)=>c!=='DE'?{note:'Auslandspreise nennt EnBW nur in der App.'}:o==='tesla'?{note:'Supercharger laufen über die Tesla-App.'}:o==='enbw'?p(own):p(.54,.89,'Fremdbetreiber: Preis je Standort, in allen drei EnBW-Tarifen gleich.');
+const pole=(pct,partners)=>(o,c,t)=>{
+  if(o==='tesla')return{note:'Supercharger sind in Polestar Charge eingebunden. Ob der Abo-Rabatt dort gilt, ist nicht veröffentlicht.'};
+  if(pct&&o==='ionity')return{note:'30 % Rabatt auf den IONITY-Preis in der Polestar-Charge-App, europaweit.'};
+  if(pct&&t==='DC'&&c==='DE'&&partners.includes(o))return{note:pct+' % Rabatt auf den DC-Preis in der Polestar-Charge-App.'};
+  if(pct&&c!=='DE')return{note:'Rabattpartner im Ausland stehen nur in der App.'};
+  return{note:pct?'Kein Abo-Rabatt an dieser Säule. Es gilt der normale Preis in der Polestar-Charge-App.':'Preis je Säule in der Polestar-Charge-App.'};
+};
+const TARIFFS=[
+ {id:'ewe',n:'EWE Go',fee:0,f:(o,c,t)=>c!=='DE'?{note:'Auslandspreis nicht veröffentlicht.'}:o==='tesla'?{note:'Supercharger laufen über die Tesla-App.'}:o==='ewego'?p(.52):p(.62,.62,'Partnerpreis, AC und DC gleich.')},
+ {id:'pol0',n:'Polestar Charge',fee:0,f:pole(0,[])},
+ {id:'pol1',n:'Polestar Charge Plus',fee:7.99,f:pole(15,['enbw','shell','fastned'])},
+ {id:'pol2',n:'Polestar Charge Pro',fee:14.99,f:pole(30,['enbw','shell','fastned','allego'])},
+ {id:'enS',n:'EnBW mobility+ S',fee:0,f:enbw(.54)},
+ {id:'enM',n:'EnBW mobility+ M',fee:5.99,f:enbw(.44)},
+ {id:'enL',n:'EnBW mobility+ L',fee:11.99,f:enbw(.37)},
+ {id:'ioG',n:'IONITY Go (App)',fee:0,f:(o,c)=>o==='ionity'?p(ION[c].go,null,'Ab-Preis laut IONITY.'):undefined},
+ {id:'ioM',n:'IONITY Motion',fee:5.99,f:(o,c)=>o==='ionity'?p(ION[c].motion,null,'Ab-Preis laut IONITY.'):undefined},
+ {id:'ioP',n:'IONITY Power',fee:11.99,f:(o,c)=>o==='ionity'?p(ION[c].power,null,'Ab-Preis laut IONITY.'):undefined},
+ {id:'teM',n:'Tesla mit Mitgliedschaft',fee:9.99,f:(o,c)=>o!=='tesla'?undefined:c==='DE'?p(.20,.50,'Dynamisch je Standort und Uhrzeit (Stand 19.09.2026).'):{note:'Preis je Standort in der Tesla-App.'}},
+ {id:'te0',n:'Tesla ohne Mitgliedschaft',fee:0,f:(o,c)=>o!=='tesla'?undefined:c==='DE'?p(.30,.69,'Dynamisch je Standort und Uhrzeit (Stand 19.09.2026).'):{note:'Preis je Standort in der Tesla-App.'}},
+ {id:'adhoc',n:'Ad-hoc ohne Vertrag',fee:0,f:(o,c,t)=>{
+   if(o==='tesla')return undefined;
+   if(o==='ionity')return p(ION[c].direct,null,'IONITY Direct, Ab-Preis.');
+   if(o==='fastned')return c==='DE'?p(.69):p(.77);
+   if(c!=='DE')return{note:'Ad-hoc-Preis steht an der Säule.'};
+   if(o==='enbw')return t==='AC'?p(.68):p(.77);
+   if(o==='ewego')return t==='AC'?p(.60):p(.60,.85,'Je Standort.');
+   if(o==='aral')return t==='AC'?p(.59,null,'Ab 01.01.2027 je 3 Cent weniger.'):p(.69,.79,'Bis 50 kW 0,69 €, darüber 0,79 €. Ab 01.01.2027 je 3 Cent weniger.');
+   if(o==='allego')return t==='AC'?p(.40,.60,'Je Standort.'):p(.50,.75,'Je Standort, im Schnitt 0,72 €.');
+   if(o==='shell')return t==='AC'?p(.49,.65,'Je Standort.'):p(.62,.93,'Je Standort, im Schnitt 0,79 €.');
+   return{note:'Ad-hoc-Preis steht an der Säule.'};
+ }}
+];
+
+/* ---------- Zustand ---------- */
+const $=id=>document.getElementById(id);
+let S={op:'enbw',country:'DE',type:'DC',kwh:50,fee:false,editing:null};
+let OVR={};
+try{OVR=JSON.parse(localStorage.getItem('lpv.overrides')||'{}')||{}}catch(e){}
+const saveOvr=()=>{try{localStorage.setItem('lpv.overrides',JSON.stringify(OVR))}catch(e){}};
+const eur=v=>v.toFixed(2).replace('.',',')+' €';
+const key=t=>[t.id,S.op,S.country,S.type].join('|');
+
+function chips(host,list,cur,set,dis){
+  host.innerHTML='';
+  list.forEach(x=>{const b=document.createElement('button');b.type='button';b.className='chip';b.textContent=x.n;b.setAttribute('aria-pressed',x.id===cur);if(dis&&dis(x))b.disabled=true;b.onclick=()=>{set(x.id);render()};host.appendChild(b)});
+}
+function render(){
+  const op=OPS.find(o=>o.id===S.op);
+  if(op.dc)S.type='DC';
+  chips($('ops'),OPS,S.op,v=>{S.op=v;S.editing=null});
+  chips($('countries'),COUNTRIES,S.country,v=>{S.country=v;S.editing=null});
+  chips($('types'),TYPES,S.type,v=>{S.type=v;S.editing=null},x=>op.dc&&x.id==='AC');
+  $('fee').checked=S.fee;
+  if(document.activeElement!==$('kwh'))$('kwh').value=S.kwh;
+  $('resTitle').textContent='Preise bei '+op.n+', '+COUNTRIES.find(c=>c.id===S.country).n+', '+S.type;
+  const known=[],unknown=[];
+  TARIFFS.forEach(t=>{
+    const r=t.f(S.op,S.country,S.type);
+    if(r===undefined)return;
+    const o=OVR[key(t)];
+    const row={t,note:r.note||'',own:o!=null,min:o!=null?o:r.min,max:o!=null?o:r.max};
+    (row.min!=null?known:unknown).push(row);
+  });
+  const total=r=>r.min*S.kwh+(S.fee?r.t.fee:0);
+  known.sort((a,b)=>total(a)-total(b)||a.max-b.max);
+  $('rank').innerHTML='';
+  known.forEach((r,i)=>$('rank').appendChild(rowEl(r,i===0)));
+  if(!known.length){const e=document.createElement('p');e.className='muted';e.style.margin='0';e.textContent='Für diese Kombination gibt es keine veröffentlichten Festpreise. Trag unten die Preise aus den Apps ein.';$('rank').appendChild(e)}
+  $('unk').innerHTML='';
+  unknown.forEach(r=>$('unk').appendChild(rowEl(r,false)));
+  $('unkTitle').hidden=$('unkHint').hidden=!unknown.length;
+  snap();
+}
+function rowEl(r,best){
+  const d=document.createElement('div');const has=r.min!=null;
+  d.className='t'+(best?' best':'')+(has?'':' unknown');
+  const range=has&&r.max>r.min;
+  const add=S.fee?r.t.fee:0;
+  const left=document.createElement('div');
+  left.innerHTML='<div class="name"></div>';
+  left.firstChild.textContent=r.t.n;
+  const pills=[];
+  if(best)pills.push(['good','günstigster']);
+  pills.push(['',r.t.fee?eur(r.t.fee)+' im Monat':'ohne Grundgebühr']);
+  if(r.own)pills.push(['own','eigener Preis']);
+  pills.forEach(([c,x])=>{const s=document.createElement('span');s.className='pill '+c;s.textContent=x;left.appendChild(s);left.appendChild(document.createTextNode(' '))});
+  const right=document.createElement('div');
+  if(has){
+    const a=document.createElement('div');a.className='price';a.textContent=range?eur(r.min).replace(' €','')+'–'+eur(r.max):eur(r.min);
+    const b=document.createElement('div');b.className='cost';
+    b.textContent=(range?eur(r.min*S.kwh+add).replace(' €','')+'–'+eur(r.max*S.kwh+add):eur(r.min*S.kwh+add))+' für '+S.kwh+' kWh';
+    right.append(a,b);
+  }else{const a=document.createElement('div');a.className='price';a.textContent='?';right.appendChild(a)}
+  d.append(left,right);
+  if(r.note&&!r.own){const n=document.createElement('div');n.className='note';n.textContent=r.note+(has?'':' '+APP);d.appendChild(n)}
+  const e=document.createElement('div');e.className='edit';
+  const k=key(r.t);
+  if(S.editing===k){
+    const inp=document.createElement('input');inp.type='number';inp.step='0.01';inp.min='0.05';inp.max='2';inp.inputMode='decimal';inp.className='field';inp.id='ovr-input';inp.placeholder='0,59';inp.setAttribute('aria-label','Preis je kWh in Euro für '+r.t.n);
+    if(r.own)inp.value=r.min;
+    const ok=document.createElement('button');ok.type='button';ok.className='btn';ok.textContent='Speichern';
+    ok.onclick=()=>{const v=parseFloat(String(inp.value).replace(',','.'));if(v>0&&v<=2){OVR[k]=Math.round(v*100)/100;saveOvr()}S.editing=null;render()};
+    const sp=document.createElement('span');sp.className='muted';sp.textContent='€ je kWh';
+    e.append(inp,sp,ok);
+    setTimeout(()=>{try{inp.focus()}catch(x){}},0);
+  }else{
+    const b=document.createElement('button');b.type='button';b.className='link';b.textContent=r.own?'Eigenen Preis ändern':'Preis aus der App eintragen';
+    b.onclick=()=>{S.editing=k;render()};e.appendChild(b);
+    if(r.own){const x=document.createElement('button');x.type='button';x.className='link';x.textContent='Zurücksetzen';x.onclick=()=>{delete OVR[k];saveOvr();render()};e.appendChild(x)}
+  }
+  d.appendChild(e);
+  return d;
+}
+$('kwh').addEventListener('input',e=>{const v=parseFloat(e.target.value);if(v>0&&v<=200){S.kwh=Math.round(v);render()}});
+$('fee').addEventListener('change',e=>{S.fee=e.target.checked;render()});
+
+/* ---------- Säulen in der Nähe (nur selbst gehostet) ---------- */
+let inFrame=false;try{inFrame=self!==top}catch(e){inFrame=true}
+const HOSTED_BY_CLAUDE=!!self.claude||inFrame||/claude/i.test(location.hostname);
+if(HOSTED_BY_CLAUDE||!navigator.geolocation){$('nearHosted').hidden=false;$('nearLive').hidden=true}
+const OPMAP=[[/enbw/i,'enbw'],[/ewe/i,'ewego'],[/ionity/i,'ionity'],[/tesla/i,'tesla'],[/aral|bp pulse/i,'aral'],[/fastned/i,'fastned'],[/allego/i,'allego'],[/shell|newmotion/i,'shell']];
+const dist=(a,b,c,d)=>{const R=6371,x=(d-b)*Math.PI/180*Math.cos((a+c)*Math.PI/360),y=(c-a)*Math.PI/180;return R*Math.sqrt(x*x+y*y)};
+async function findNear(){
+  const msg=$('nearMsg'),list=$('nearList');list.innerHTML='';msg.textContent='Standort wird ermittelt …';
+  let pos;
+  try{pos=await new Promise((ok,no)=>navigator.geolocation.getCurrentPosition(ok,no,{enableHighAccuracy:true,timeout:15000}))}
+  catch(e){msg.textContent='Standort nicht verfügbar. Erlaube den Zugriff in den Browser-Einstellungen. Die Seite muss über https geladen sein.';return}
+  const la=pos.coords.latitude,lo=pos.coords.longitude,r=$('radius').value;
+  msg.textContent='Säulen werden geladen …';
+  const q='[out:json][timeout:25];nwr[amenity=charging_station](around:'+r+','+la+','+lo+')->.all;'+
+    ['DE','NL','BE'].map(c=>'area["ISO3166-1"="'+c+'"][admin_level=2]->.a;nwr.all(area.a)->.s;.s out count;.s out center tags;').join('');
+  let data;
+  try{const res=await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});if(!res.ok)throw new Error(res.status);data=await res.json()}
+  catch(e){msg.textContent='Die Säulendaten von OpenStreetMap sind gerade nicht erreichbar. Versuch es in einer Minute noch einmal oder wähle die Säule von Hand.';return}
+  const order=['DE','NL','BE'];let ci=-1;const out=[];
+  (data.elements||[]).forEach(el=>{
+    if(el.type==='count'){ci++;return}
+    const t=el.tags||{},lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(lat==null)return;
+    const label=[t.operator,t.brand,t.network,t.name].filter(Boolean).join(' ');
+    const m=OPMAP.find(([re])=>re.test(label));
+    const dc=Object.keys(t).some(k=>/^socket:(type2_combo|chademo|tesla_supercharger)$/.test(k)&&t[k]!=='no');
+    out.push({name:t.name||t.operator||t.brand||'Ladesäule',sub:t.operator||t.brand||t.network||'Betreiber unbekannt',op:m?m[1]:'other',country:order[ci]||'DE',dc,km:dist(la,lo,lat,lon),lat,lon});
+  });
+  out.sort((a,b)=>a.km-b.km);
+  if(!out.length){msg.textContent='Keine Säulen im gewählten Umkreis gefunden. Vergrößere den Umkreis.';return}
+  msg.textContent=out.length+' Säulen gefunden, die nächsten zuerst. Betreiber und Anschlüsse stammen aus OpenStreetMap und können unvollständig sein.';
+  out.slice(0,40).forEach(s=>{
+    const b=document.createElement('button');b.type='button';b.className='near-item';
+    const l=document.createElement('span');const st=document.createElement('strong');st.textContent=s.name;
+    const sm=document.createElement('span');sm.className='muted';sm.textContent=s.sub+' · '+(s.dc?'DC':'AC')+' · '+s.country;
+    l.append(st,sm);
+    const d=document.createElement('span');d.className='dist';d.textContent=s.km.toFixed(1).replace('.',',')+' km';
+    b.append(l,d);
+    b.onclick=()=>{S.op=s.op;S.country=s.country;S.type=s.dc?'DC':'AC';S.editing=null;render();$('result').scrollIntoView({behavior:'smooth',block:'start'})};
+    list.appendChild(b);
+  });
+}
+$('nearBtn').addEventListener('click',findNear);
+
+/* ---------- Start, Zustand über Neuladen retten ---------- */
+function snap(){try{self.claude?.hot?.snapshot(()=>({op:S.op,country:S.country,type:S.type,kwh:S.kwh,fee:S.fee}))}catch(e){}}
+function start(d){
+  if(d&&OPS.some(o=>o.id===d.op))S.op=d.op;
+  if(d&&COUNTRIES.some(c=>c.id===d.country))S.country=d.country;
+  if(d&&(d.type==='AC'||d.type==='DC'))S.type=d.type;
+  if(d&&d.kwh>0&&d.kwh<=200)S.kwh=d.kwh;
+  if(d)S.fee=!!d.fee;
+  render();
+}
+self.claude?.hot?.ready?self.claude.hot.ready(start):start(self.claude?.hot?.data??{});
+</script>
+</body>
+</html>
